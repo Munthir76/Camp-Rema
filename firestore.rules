@@ -1,0 +1,31 @@
+rules_version = '2';
+
+// قواعد Firestore لحجوزات المخيم
+// كل شيء يتطلب تسجيل الدخول بالمستخدم المشترك فقط.
+// إذا غيّرت البريد في firebase-config.js غيّره هنا أيضا.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email == 'camp@camp.example';
+    }
+
+    // الحجوزات: قراءة وإنشاء وتعديل، بدون حذف (الإلغاء يبقي السجل)
+    match /bookings/{bookingId} {
+      allow read, create, update: if signedIn();
+      allow delete: if false;
+
+      // سجل التعديلات: إضافة فقط، لا تعديل ولا حذف
+      match /log/{entryId} {
+        allow read, create: if signedIn();
+        allow update, delete: if false;
+      }
+    }
+
+    // أقفال الأيام التي تمنع الحجز المزدوج
+    match /days/{day} {
+      allow read, write: if signedIn();
+    }
+  }
+}

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>حجوزات المخيم</title>
+  <meta name="description" content="تقويم حجوزات المخيم والعرابين">
+  <meta name="theme-color" content="#1f1838" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#120f20" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="المخيم">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">تخطَّ إلى المحتوى</a>
+
+  <!-- شريط الوضع التجريبي -->
+  <div id="demo-banner" class="demo-banner" hidden>
+    <span class="demo-text"><strong>وضع تجريبي:</strong> البيانات على هذا الجهاز فقط</span>
+    <button type="button" class="demo-seed" data-action="seed" hidden>تحميل بيانات تجريبية</button>
+  </div>
+
+  <!-- شاشة التحميل الأولى -->
+  <div id="boot" class="boot" role="status" aria-live="polite">
+    <div class="boot-tent" aria-hidden="true"></div>
+    <p>جارٍ التحميل…</p>
+  </div>
+
+  <!-- تسجيل الدخول: كلمة مرور فقط -->
+  <section id="login" class="login" hidden aria-labelledby="login-title">
+    <div class="scene login-scene" aria-hidden="true"></div>
+    <form id="login-form" class="login-card" novalidate>
+      <div class="login-badge" aria-hidden="true"></div>
+      <h1 id="login-title">حجوزات المخيم</h1>
+      <p class="helper center">اكتب كلمة المرور المشتركة للدخول</p>
+      <label class="field-label" for="login-pass">كلمة المرور</label>
+      <div class="pass-wrap">
+        <input id="login-pass" name="password" type="password" autocomplete="current-password" required
+               aria-describedby="login-help login-error" dir="auto">
+        <button type="button" class="icon-btn pass-toggle" data-action="toggle-pass" aria-label="إظهار كلمة المرور" aria-pressed="false"></button>
+      </div>
+      <p id="login-help" class="helper">نفس الكلمة لك ولأخيك، تبقى مسجلا على هذا الجهاز</p>
+      <p id="login-error" class="field-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary btn-block">دخول</button>
+      <p id="login-demo-note" class="helper center" hidden>في الوضع التجريبي تُقبل أي كلمة مرور</p>
+    </form>
+  </section>
+
+  <!-- التطبيق -->
+  <div id="app" class="app" hidden>
+    <header class="hero">
+      <div class="scene hero-scene" aria-hidden="true"></div>
+      <div class="hero-row">
+        <div class="hero-title">
+          <p class="hero-kicker" id="hero-date"></p>
+          <h1 id="view-title">التقويم</h1>
+          <p class="hero-sub" id="view-sub">اضغط أي يوم لترى حالته</p>
+        </div>
+        <div class="hero-actions">
+          <span id="offline-pill" class="offline-pill" role="status" hidden>غير متصل</span>
+          <button type="button" class="icon-btn hero-btn" data-action="logout" aria-label="تسجيل الخروج"></button>
+        </div>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="الأقسام">
+      <a href="#calendar" class="tab" data-view="calendar"><span class="tab-ic" data-icon="calendar"></span><span class="tab-label">التقويم</span></a>
+      <a href="#deposits" class="tab" data-view="deposits"><span class="tab-ic" data-icon="coins"></span><span class="tab-label">العرابين</span></a>
+      <a href="#history" class="tab" data-view="history"><span class="tab-ic" data-icon="chart"></span><span class="tab-label">السجل والمجموع</span></a>
+    </nav>
+
+    <main id="main" class="main" tabindex="-1">
+      <section id="view-calendar" class="view" aria-labelledby="view-title"></section>
+      <section id="view-deposits" class="view" aria-labelledby="view-title" hidden></section>
+      <section id="view-history" class="view" aria-labelledby="view-title" hidden></section>
+    </main>
+
+    <button type="button" class="fab" data-action="new-booking">
+      <span class="fab-ic" data-icon="plus"></span><span>حجز جديد</span>
+    </button>
+  </div>
+
+  <!-- اللوحة السفلية (تفاصيل اليوم، النماذج) -->
+  <dialog id="sheet" class="sheet" aria-labelledby="sheet-title">
+    <div class="sheet-grab" data-drag>
+      <span class="sheet-handle" aria-hidden="true"></span>
+      <button type="button" class="icon-btn sheet-close" data-action="close-sheet" aria-label="إغلاق"></button>
+    </div>
+    <div class="sheet-body" id="sheet-body"></div>
+  </dialog>
+
+  <!-- نافذة التأكيد -->
+  <dialog id="confirm" class="modal" aria-labelledby="confirm-title" aria-describedby="confirm-msg">
+    <form method="dialog" class="modal-inner">
+      <div class="modal-ic" aria-hidden="true"></div>
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-msg" class="modal-msg"></p>
+      <div class="modal-actions">
+        <button value="cancel" class="btn btn-ghost" id="confirm-no">تراجع</button>
+        <button value="ok" class="btn btn-danger" id="confirm-yes">تأكيد</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" popover="manual" role="status" aria-live="polite" aria-atomic="false"></div>
+
+  <noscript><p class="noscript">هذا التطبيق يحتاج تفعيل JavaScript</p></noscript>
+
+  <script src="firebase-config.js" defer></script>
+  <script src="js/util.js" defer></script>
+  <script src="js/ops.js" defer></script>
+  <script src="js/data-local.js" defer></script>
+  <script src="js/data-firebase.js" defer></script>
+  <script src="js/ui.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>

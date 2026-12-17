@@ -1,0 +1,19 @@
+{
+  "name": "حجوزات المخيم",
+  "short_name": "المخيم",
+  "description": "تقويم حجوزات المخيم والعرابين",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./index.html#calendar",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#15102c",
+  "theme_color": "#1f1838",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
