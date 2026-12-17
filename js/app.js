@@ -32,6 +32,11 @@
     sheet: null, // {kind, id, day, sig}
     logUnsub: null,
     logs: null,
+    maint: [],
+    maintLoaded: false,
+    maintError: false,
+    maintMonth: C.monthKey(C.todayStr()),
+    unsubM: null,
     installPrompt: null
   };
 
@@ -96,6 +101,9 @@
 
   function showLogin() {
     if (state.unsub) { state.unsub(); state.unsub = null; }
+    if (state.unsubM) { state.unsubM(); state.unsubM = null; }
+    state.maintLoaded = false;
+    state.maintError = false;
     state.loaded = false;
     $('#boot').hidden = true;
     $('#app').hidden = true;
@@ -115,6 +123,20 @@
       state.unsub = state.store.subscribe(setData, (err) => {
         console.warn(err);
         ui.toast(C.errorMessage(err), { type: 'error' });
+      });
+    }
+    if (!state.unsubM) {
+      state.unsubM = state.store.subscribeMaintenance((list) => {
+        state.maint = list;
+        state.maintLoaded = true;
+        state.maintError = false;
+        renderHistory(false);
+      }, (err) => {
+        // غالبا قواعد Firestore الجديدة لم تُنشر بعد
+        console.warn(err);
+        state.maintLoaded = true;
+        state.maintError = true;
+        renderHistory(false);
       });
     }
   }
@@ -361,11 +383,7 @@
     const depCount = active.reduce((s, b) => s + (b.deposits || []).length, 0);
 
     // حسب الشهر: تاريخ التحويل
-    const months = {};
-    active.forEach((b) => (b.deposits || []).forEach((d) => {
-      const k = C.monthKey(d.date);
-      months[k] = (months[k] || 0) + Number(d.amount || 0);
-    }));
+    const months = C.maint.depositsByMonth(state.bookings);
     const keys = Object.keys(months).sort().reverse().slice(0, 12);
     const max = Math.max(1, ...keys.map((k) => months[k]));
 
@@ -377,8 +395,11 @@
           '<p class="total-label">' + icon('coins') + 'مجموع العرابين</p>' +
           '<p class="total-num"><span id="total-val" data-value="0">0</span> <small>ر.س</small></p>' +
           '<p class="total-help">مجموع العرابين المسجلة، بدون الحجوزات الملغاة</p>' +
+          '<div class="total-net"><span>المجموع بعد الصيانة</span><strong><span id="net-val">0</span> ر.س</strong></div>' +
           '<div class="total-stats" id="total-stats"></div>' +
         '</div>' +
+        '<section class="card block-card maint-card" id="maint-card" aria-labelledby="maint-title"></section>' +
+        '<section class="card block-card" id="maint-log-card" aria-labelledby="maint-log-title"></section>' +
         '<section class="card block-card" aria-labelledby="mon-title"><div class="block-head"><h2 id="mon-title">حسب الشهر</h2><p class="helper">العرابين حسب شهر التحويل</p></div><div id="months"></div></section>' +
         '<section class="block" aria-labelledby="all-title">' +
           '<div class="block-head"><h2 id="all-title">كل الحجوزات</h2><p class="helper">الأحدث أولا، ابحث بالاسم أو اختر نوعا</p></div>' +
@@ -408,6 +429,10 @@
       tv.dataset.value = total;
     }
 
+    $('#net-val', el).textContent = C.fmtNum(C.maint.netTotal(total, state.maint));
+    $('#maint-card', el).innerHTML = maintCardHtml();
+    $('#maint-log-card', el).innerHTML = maintLogHtml();
+
     $('#months', el).innerHTML = keys.length
       ? '<ul class="bars">' + keys.map((k) =>
           '<li><span class="bar-label">' + C.fmtMonthKey(k) + '</span>' +
@@ -417,6 +442,156 @@
 
     renderHistoryList();
     ui.hydrateIcons(el);
+  }
+
+  // ---------- الصيانة والتطوير ----------
+  const rateText = () => Math.round(C.maint.RATE * 100) + '%';
+  const thisMonthKey = () => C.monthKey(C.todayStr());
+
+  function maintCardHtml() {
+    const key = state.maintMonth;
+    const head =
+      '<div class="block-head maint-title"><h2 id="maint-title">' + icon('wrench') + 'صيانة وتطوير</h2>' +
+      '<p class="helper">كل أخ يستطيع تسجيل الطلب</p></div>';
+    if (!state.maintLoaded) return head + skeleton(2, 'row');
+    if (state.maintError) {
+      return head + '<p class="form-error">تعذر تحميل بيانات الصيانة. تأكد أن قواعد Firestore الجديدة نُشرت، ثم أعد فتح التطبيق.</p>';
+    }
+    const sm = C.maint.summary(state.bookings, state.maint, key);
+    const isCurrent = key === thisMonthKey();
+    let why = '';
+    if (sm.remaining <= 0) {
+      why = sm.cap <= 0
+        ? 'لا يوجد مبلغ مسموح في هذا الشهر، لم تصل عرابين تكفي بعد.'
+        : 'وصلت للحد المسموح لهذا الشهر، لا يمكن طلب المزيد.';
+    }
+    return head +
+      '<div class="cal-head maint-nav">' +
+        '<button type="button" class="icon-btn" data-action="maint-month" data-dir="-1" aria-label="الشهر السابق">' + icon('prev') + '</button>' +
+        '<div class="cal-title"><h3 aria-live="polite">' + C.fmtMonthKey(key) + '</h3></div>' +
+        '<button type="button" class="icon-btn" data-action="maint-month" data-dir="1" aria-label="الشهر التالي"' + (isCurrent ? ' disabled' : '') + '>' + icon('next') + '</button>' +
+      '</div>' +
+      (isCurrent ? '' : '<div class="cal-today-row"><button type="button" class="chip-btn" data-action="maint-month-now">' + icon('calendar') + 'العودة لهذا الشهر</button></div>') +
+      '<dl class="maint-rows">' +
+        '<div><dt>مجموع هذا الشهر</dt><dd>' + C.money(sm.base) + '</dd></div>' +
+        '<div><dt>الحد المسموح ' + rateText() + '</dt><dd>' + C.money(sm.cap) + '</dd></div>' +
+        '<div><dt>تم طلبه</dt><dd>' + C.money(sm.requested) + '</dd></div>' +
+        '<div class="strong"><dt>المتبقي المسموح</dt><dd>' + C.money(sm.remaining) + '</dd></div>' +
+      '</dl>' +
+      '<p class="helper">يحق لنواف أخذ ' + rateText() + ' من مجموع الشهر للصيانة والتطوير. اضغط الزر ليُسجَّل المبلغ ويُخصم من المجموع. يُقرَّب الحد للأسفل إلى ريال كامل.</p>' +
+      '<button type="button" class="btn btn-primary btn-block maint-btn" data-action="maint-open"' + (why ? ' disabled aria-describedby="maint-why"' : '') + '>' + icon('wrench') + 'طلب صيانة</button>' +
+      (why ? '<p class="helper maint-why" id="maint-why">' + why + '</p>' : '');
+  }
+
+  function maintLogHtml() {
+    const head = '<div class="block-head"><h2 id="maint-log-title">' + icon('wrench') + 'طلبات الصيانة</h2><p class="helper">الأحدث أولا، الإلغاء يضيف سجلا ولا يحذف</p></div>';
+    if (!state.maintLoaded || state.maintError) return head + '<p class="helper pad">لا توجد بيانات لعرضها الآن</p>';
+    if (!state.maint.length) return head + '<p class="helper pad">لا توجد طلبات صيانة بعد</p>';
+    const reversed = C.maint.reversedIds(state.maint);
+    const list = state.maint.slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    return head + '<ul class="maint-list">' + list.map((e) => {
+      const rev = e.type === 'reversal';
+      const done = !rev && reversed.has(e.id);
+      return '<li class="maint-item ' + (rev ? 'reversal' : 'request') + (done ? ' is-reversed' : '') + '">' +
+        '<span class="mi-ic" aria-hidden="true">' + icon(rev ? 'undo' : 'wrench') + '</span>' +
+        '<div class="mi-main">' +
+          '<p class="mi-head"><b>' + (rev ? 'أُلغي طلب صيانة' : 'طلب صيانة') + '</b><strong class="mi-amt">' + C.money(e.amount) + '</strong></p>' +
+          '<p class="helper">' + C.fmtTime(e.createdAt) + '، شهر ' + C.fmtMonthKey(e.month) + '</p>' +
+          (e.note ? '<p class="mi-note">' + esc(e.note) + '</p>' : '') +
+          (done ? '<span class="tag cancelled">ملغي</span>' : '') +
+          (!rev && !done ? '<div class="card-actions"><button type="button" class="btn btn-ghost btn-sm danger-text" data-action="maint-reverse" data-id="' + esc(e.id) + '">' + icon('ban') + 'إلغاء الطلب</button></div>' : '') +
+        '</div></li>';
+    }).join('') + '</ul>';
+  }
+
+  function openMaintForm() {
+    const key = state.maintMonth;
+    const sm = C.maint.summary(state.bookings, state.maint, key);
+    if (sm.remaining <= 0) { ui.toast('لا يوجد مبلغ متبقٍ مسموح لهذا الشهر', { type: 'info' }); return; }
+    if (state.logUnsub) { state.logUnsub(); state.logUnsub = null; }
+    state.sheet = { kind: 'maint' };
+    const html =
+      '<h2 id="sheet-title">طلب صيانة</h2>' +
+      '<p class="helper">شهر ' + C.fmtMonthKey(key) + '، المتبقي المسموح ' + C.money(sm.remaining) + '</p>' +
+      '<form id="maint-form" class="form" novalidate>' +
+        '<div class="field"><label for="mf-amount">المبلغ</label>' +
+          '<div class="money-input"><input id="mf-amount" name="amount" inputmode="numeric" dir="ltr" autocomplete="off" required value="' + sm.remaining + '" aria-describedby="mf-amount-h mf-amount-e"><span class="suffix" aria-hidden="true">ر.س</span></div>' +
+          '<p class="helper" id="mf-amount-h">ريال كامل، يمكنك تقليله ولا يزيد عن ' + C.money(sm.remaining) + '</p><p class="field-error" id="mf-amount-e" role="alert"></p></div>' +
+        '<div class="field"><label for="mf-note">ملاحظة <span class="opt">(اختياري)</span></label>' +
+          '<input id="mf-note" name="note" type="text" maxlength="200" autocomplete="off" aria-describedby="mf-note-h">' +
+          '<p class="helper" id="mf-note-h">مثلا: إصلاح الخيمة أو شراء إضاءة</p></div>' +
+        '<p class="form-error" id="mf-error" role="alert"></p>' +
+        '<button type="submit" class="btn btn-primary btn-block" id="mf-submit">' + icon('check') + 'متابعة</button>' +
+        '<p class="helper center">ستظهر رسالة تأكيد قبل الحفظ</p>' +
+      '</form>';
+    const body = ui.openSheet(html, { kind: 'maint', focus: '#mf-amount', onClose: onSheetClosed });
+    $('#maint-form', body).addEventListener('submit', submitMaint);
+  }
+
+  async function submitMaint(e) {
+    e.preventDefault();
+    const f = e.target;
+    const key = state.maintMonth;
+    $('#mf-error').textContent = '';
+    $('#mf-amount-e').textContent = '';
+    f.amount.removeAttribute('aria-invalid');
+    const sm = C.maint.summary(state.bookings, state.maint, key);
+    let v;
+    try {
+      v = C.maint.clean({ amount: f.amount.value, note: f.note.value, month: key });
+      if (v.amount > sm.remaining) throw new C.UserError('المبلغ أكبر من المتبقي المسموح، المتبقي ' + C.money(sm.remaining));
+    } catch (err) {
+      $('#mf-amount-e').textContent = err.message;
+      f.amount.setAttribute('aria-invalid', 'true');
+      f.amount.focus();
+      return;
+    }
+    const ok = await ui.confirmDialog({
+      title: 'تأكيد طلب الصيانة',
+      message: 'سيُسجَّل مبلغ ' + C.money(v.amount) + ' لشهر ' + C.fmtMonthKey(key) + ' ويُخصم من المجموع. المتبقي بعده ' + C.money(sm.remaining - v.amount) + '.',
+      ok: 'نعم، سجّل الطلب',
+      cancel: 'رجوع',
+      icon: 'wrench',
+      primary: true
+    });
+    if (!ok) return;
+    try {
+      await withBusy($('#mf-submit'), 'جارٍ الحفظ…', () => state.store.requestMaintenance(v, sm.cap));
+      ui.closeSheet();
+      ui.toast('تم تسجيل طلب صيانة بمبلغ ' + C.money(v.amount));
+    } catch (err) {
+      const box = $('#mf-error');
+      if (box) box.textContent = C.errorMessage(err);
+      ui.toast(C.errorMessage(err), { type: 'error' });
+    }
+  }
+
+  async function reverseMaint(id) {
+    const e = state.maint.find((x) => x.id === id);
+    if (!e) return;
+    const ok = await ui.confirmDialog({
+      title: 'إلغاء طلب الصيانة؟',
+      message: 'سيُلغى طلب ' + C.money(e.amount) + ' ويرجع المبلغ إلى المتبقي المسموح. يبقى الطلب ظاهرا في السجل.',
+      ok: 'نعم، ألغِ الطلب',
+      cancel: 'تراجع',
+      icon: 'ban'
+    });
+    if (!ok) return;
+    try {
+      await state.store.reverseMaintenance(id);
+      ui.toast('أُلغي طلب الصيانة');
+    } catch (err) {
+      ui.toast(C.errorMessage(err), { type: 'error' });
+    }
+  }
+
+  function shiftMaintMonth(dir) {
+    const [y, m] = state.maintMonth.split('-').map(Number);
+    const d = new Date(y, m - 1 + dir, 1);
+    const key = d.getFullYear() + '-' + C.pad(d.getMonth() + 1);
+    if (key > thisMonthKey()) return;
+    state.maintMonth = key;
+    renderHistory(false);
   }
 
   function filterCounts() {
@@ -826,6 +1001,7 @@
   }
 
   // ===== التصدير =====
+  const maintSorted = () => state.maint.slice().sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
   async function exportData(kind) {
     const list = state.bookings.slice().sort((a, b) => (a.start < b.start ? -1 : 1));
     const stamp = C.todayStr();
@@ -836,6 +1012,9 @@
         app: 'camp-bookings',
         exportedAt: new Date().toISOString(),
         totalDeposits: list.filter((b) => !b.cancelled).reduce((s, b) => s + C.depTotal(b), 0),
+        maintenanceRate: C.maint.RATE,
+        totalAfterMaintenance: C.maint.netTotal(list.filter((b) => !b.cancelled).reduce((s, b) => s + C.depTotal(b), 0), state.maint),
+        maintenance: maintSorted().map((e) => ({ id: e.id, type: e.type, amount: e.amount, month: e.month, note: e.note, refId: e.refId, createdAt: e.createdAtLocal || (e.createdAt ? new Date(e.createdAt).toISOString() : null) })),
         bookings: list.map((b) => Object.assign({}, b, {
           status: b.cancelled ? 'cancelled' : C.isConfirmed(b) ? 'confirmed' : 'tentative',
           depositsTotal: C.depTotal(b),
@@ -852,6 +1031,12 @@
         const deps = b.deposits && b.deposits.length ? b.deposits : [null];
         deps.forEach((d) => rows.push([b.id, b.name, b.phone, b.start, b.end, b.days.length, st, d ? d.amount : '', d ? d.date : '', C.depTotal(b)]));
       });
+      const me = maintSorted();
+      if (me.length) {
+        rows.push(['']);
+        rows.push(['نوع السجل', 'رقم السجل', 'الشهر', 'مبلغ الصيانة', 'ملاحظة', 'التاريخ', 'يخص الطلب']);
+        me.forEach((e) => rows.push([e.type === 'reversal' ? 'إلغاء طلب صيانة' : 'طلب صيانة', e.id, e.month, e.amount, e.note, e.createdAtLocal || (e.createdAt ? new Date(e.createdAt).toISOString() : ''), e.refId || '']));
+      }
       const csv = '\uFEFF' + rows.map((r) => r.map(q).join(',')).join('\r\n');
       ui.download('camp-bookings-' + stamp + '.csv', csv, 'text/csv;charset=utf-8');
     }
@@ -956,6 +1141,10 @@
         break;
       }
       case 'pick-date': $('#bf-start').value = t.dataset.day; updateAvailability(); $('#bf-start').focus(); break;
+      case 'maint-open': openMaintForm(); break;
+      case 'maint-reverse': reverseMaint(id); break;
+      case 'maint-month': shiftMaintMonth(Number(t.dataset.dir)); break;
+      case 'maint-month-now': state.maintMonth = thisMonthKey(); renderHistory(false); break;
       case 'close-sheet': ui.closeSheet(); break;
       case 'filter': state.filter = t.dataset.filter; renderHistoryList(); $('#hist-filter [aria-checked=true]').focus(); break;
       case 'export-json': exportData('json'); break;

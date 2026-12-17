@@ -14,10 +14,12 @@
       const s = JSON.parse(localStorage.getItem(KEY));
       if (s && s.bookings && s.days) {
         s.logs = s.logs || {};
+        s.maintenance = s.maintenance || {};
+        s.maintenanceMonths = s.maintenanceMonths || {};
         return s;
       }
     } catch (e) { /* بيانات تالفة أو تخزين غير متاح */ }
-    return { bookings: {}, days: {}, logs: {} };
+    return { bookings: {}, days: {}, logs: {}, maintenance: {}, maintenanceMonths: {} };
   }
   function save(s) {
     localStorage.setItem(KEY, JSON.stringify(s));
@@ -27,6 +29,7 @@
     const subs = new Set();
     const logSubs = new Map();
     const authSubs = new Set();
+    const msubs = new Set();
     let queue = Promise.resolve();
 
     function list() {
@@ -36,7 +39,13 @@
     function logsOf(s, id) {
       return (s.logs[id] || []).slice().sort((a, b) => b.at - a.at || b.seq - a.seq);
     }
+    function maintList() {
+      const s = load();
+      return Object.keys(s.maintenance).map((id) => Object.assign({ id }, s.maintenance[id]));
+    }
     function emit() {
+      const ml = maintList();
+      msubs.forEach((fn) => fn(ml));
       const l = list();
       subs.forEach((fn) => fn(l));
       const s = load();
@@ -55,12 +64,16 @@
         const t = {
           getBooking: async (id) => (draft.bookings[id] ? clone(draft.bookings[id]) : null),
           getLock: async (day) => (draft.days[day] ? clone(draft.days[day]) : null),
+          getMaintenance: async (id) => (draft.maintenance[id] ? clone(draft.maintenance[id]) : null),
+          getMonthCounter: async (m) => (draft.maintenanceMonths[m] ? clone(draft.maintenanceMonths[m]) : null),
           newId: () => C.uid(),
           stamp: () => now,
           setBooking: (id, data) => { draft.bookings[id] = clone(data); },
           updateBooking: (id, patch) => { Object.assign(draft.bookings[id], clone(patch)); },
           setLock: (day, data) => { draft.days[day] = clone(data); },
           deleteLock: (day) => { delete draft.days[day]; },
+          setMaintenance: (id, data) => { draft.maintenance[id] = clone(data); },
+          setMonthCounter: (m, data) => { draft.maintenanceMonths[m] = clone(data); },
           addLog: (id, entry) => {
             (draft.logs[id] = draft.logs[id] || []).push(Object.assign({ id: C.uid(), at: now, seq: seq++ }, clone(entry)));
           }
@@ -99,6 +112,11 @@
         setTimeout(() => cb(list()), 0);
         return () => subs.delete(cb);
       },
+      subscribeMaintenance(cb) {
+        msubs.add(cb);
+        setTimeout(() => cb(maintList()), 0);
+        return () => msubs.delete(cb);
+      },
       watchLog(id, cb) {
         if (!logSubs.has(id)) logSubs.set(id, new Set());
         logSubs.get(id).add(cb);
@@ -121,6 +139,8 @@
       addDeposit: (id, input) => transact((t) => C.ops.addDeposit(t, id, input)),
       updateDeposit: (id, depId, input) => transact((t) => C.ops.editDeposit(t, id, depId, input)),
       deleteDeposit: (id, depId) => transact((t) => C.ops.deleteDeposit(t, id, depId)),
+      requestMaintenance: (input, cap) => transact((t) => C.ops.requestMaintenance(t, input, cap)),
+      reverseMaintenance: (id) => transact((t) => C.ops.reverseMaintenance(t, id)),
 
       // بيانات تجريبية للمعاينة فقط
       async seedDemo() {

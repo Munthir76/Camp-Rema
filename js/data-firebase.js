@@ -4,6 +4,8 @@
     bookings/{id}         الحجز {name, phone, start, end, days, createdAt, cancelled, deposits:[{id, amount, date}]}
     bookings/{id}/log/{x} سجل التعديلات، إضافة فقط {at, seq, action, summary, before, after}
     days/{YYYY-MM-DD}     قفل اليوم {bookingId, name} ويمنع الحجز المزدوج داخل المعاملة
+    maintenance/{id}      طلب صيانة أو سجل عكسي {type, amount, month, note, refId, createdAt, createdAtLocal}
+    maintenanceMonths/{YYYY-MM}  عداد الشهر {requested} يُحدَّث في نفس معاملة الطلب
 */
 (function () {
   'use strict';
@@ -35,6 +37,8 @@
 
     const bookingRef = (id) => fs.doc(db, 'bookings', id);
     const dayRef = (day) => fs.doc(db, 'days', day);
+    const maintRef = (id) => fs.doc(db, 'maintenance', id);
+    const monthRef = (m) => fs.doc(db, 'maintenanceMonths', m);
     const logCol = (id) => fs.collection(db, 'bookings', id, 'log');
 
     function normBooking(snap) {
@@ -57,6 +61,19 @@
       const d = snap.data({ serverTimestamps: 'estimate' });
       return { id: snap.id, at: toMs(d.at), seq: d.seq || 0, action: d.action, summary: d.summary, before: d.before || null, after: d.after || null };
     }
+    function normMaint(snap) {
+      const d = snap.data({ serverTimestamps: 'estimate' });
+      return {
+        id: snap.id,
+        type: d.type,
+        amount: Number(d.amount) || 0,
+        month: d.month,
+        note: d.note || '',
+        refId: d.refId || null,
+        createdAt: toMs(d.createdAt) || Date.parse(d.createdAtLocal) || 0,
+        createdAtLocal: d.createdAtLocal || ''
+      };
+    }
     const sortLogs = (arr) => arr.sort((a, b) => b.at - a.at || b.seq - a.seq);
 
     // يربط واجهة العمليات المشتركة بمعاملة Firestore
@@ -72,6 +89,16 @@
             const s = await tx.get(dayRef(day));
             return s.exists() ? s.data() : null;
           },
+          getMaintenance: async (id) => {
+            const s = await tx.get(maintRef(id));
+            return s.exists() ? normMaint(s) : null;
+          },
+          getMonthCounter: async (m) => {
+            const s = await tx.get(monthRef(m));
+            return s.exists() ? s.data() : null;
+          },
+          setMaintenance: (id, data) => { tx.set(maintRef(id), data); },
+          setMonthCounter: (m, data) => { tx.set(monthRef(m), data); },
           newId: () => fs.doc(fs.collection(db, 'bookings')).id,
           stamp: () => fs.serverTimestamp(),
           setBooking: (id, data) => { tx.set(bookingRef(id), data); },
@@ -114,6 +141,13 @@
           (err) => onError && onError(err)
         );
       },
+      subscribeMaintenance(cb, onError) {
+        return fs.onSnapshot(
+          fs.collection(db, 'maintenance'),
+          (snap) => cb(snap.docs.map(normMaint)),
+          (err) => onError && onError(err)
+        );
+      },
       watchLog(id, cb, onError) {
         return fs.onSnapshot(
           logCol(id),
@@ -137,7 +171,9 @@
       restoreBooking: (id) => transact((t) => C.ops.restore(t, id)),
       addDeposit: (id, input) => transact((t) => C.ops.addDeposit(t, id, input)),
       updateDeposit: (id, depId, input) => transact((t) => C.ops.editDeposit(t, id, depId, input)),
-      deleteDeposit: (id, depId) => transact((t) => C.ops.deleteDeposit(t, id, depId))
+      deleteDeposit: (id, depId) => transact((t) => C.ops.deleteDeposit(t, id, depId)),
+      requestMaintenance: (input, cap) => transact((t) => C.ops.requestMaintenance(t, input, cap)),
+      reverseMaintenance: (id) => transact((t) => C.ops.reverseMaintenance(t, id))
     };
   };
 })();

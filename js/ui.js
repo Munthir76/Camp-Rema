@@ -31,6 +31,7 @@
     sparkle: '<path d="M12 3.5l2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2z"/>',
     info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".9" fill="currentColor" stroke="none"/>',
     share: '<path d="M12 15V4M8 7.5L12 3.5l4 4"/><path d="M8 11H6.5A1.5 1.5 0 0 0 5 12.5v6A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-6A1.5 1.5 0 0 0 17.5 11H16"/>',
+    wrench: '<path d="M14.7 6.3a4 4 0 0 0 4.9 5.1l-1.7 1.7-2.6-.3-.3-2.6zM13.5 12.5L5.6 20.4a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/>',
     home: '<path d="M4 11l8-6.5 8 6.5"/><path d="M6.5 9.5v10h11v-10"/>',
     wifiOff: '<path d="M4 4l16 16M8.5 13.5a5 5 0 0 1 6-.8M5 10a10 10 0 0 1 4-2.2M19 10a10 10 0 0 0-5.3-2.8"/><circle cx="12" cy="17.5" r="1" fill="currentColor" stroke="none"/>'
   };
@@ -202,6 +203,8 @@
       d.querySelector('#confirm-title').textContent = o.title;
       d.querySelector('#confirm-msg').textContent = o.message;
       d.querySelector('#confirm-yes').textContent = o.ok || 'تأكيد';
+      d.querySelector('#confirm-yes').className = 'btn ' + (o.primary ? 'btn-primary' : 'btn-danger');
+      d.querySelector('.modal-ic').classList.toggle('calm', !!o.primary);
       d.querySelector('#confirm-no').textContent = o.cancel || 'تراجع';
       d.querySelector('.modal-ic').innerHTML = icon(o.icon || 'alert');
       d.returnValue = '';

@@ -6,10 +6,16 @@
             t.setLock(day, data) ، t.deleteLock(day) ، t.addLog(bookingId, entry) ، t.stamp()
   مهم: كل القراءات تتم قبل أول كتابة (شرط معاملات Firestore).
   سجل التعديلات يُكتب داخل نفس المعاملة، فلا يمكن أن يختلف عن البيانات.
+  طلبات الصيانة تستخدم أيضا:
+    قراءة:  await t.getMaintenance(id) ، await t.getMonthCounter(month)
+    كتابة:  t.setMaintenance(id, data) ، t.setMonthCounter(month, {requested})
 */
 (function () {
   'use strict';
   const C = window.Camp;
+
+  // نسبة الصيانة والتطوير من مجموع العرابين الشهري، غيّرها هنا فقط
+  const MAINTENANCE_RATE = 0.20;
 
   // يقرأ أقفال الأيام ويتأكد أنها غير محجوزة لحجز آخر فعّال
   async function readLocks(t, days, selfId) {
@@ -31,6 +37,63 @@
     if (!b) throw new C.UserError('هذا الحجز غير موجود');
     return b;
   }
+
+
+  // ===== الصيانة والتطوير: دوال حسابية نقية =====
+  // قاعدة الشهر = عرابين الحجوزات غير الملغاة حسب شهر التحويل (نفس منطق المجموع)
+  const maint = {
+    RATE: MAINTENANCE_RATE,
+    MONTH_RE: /^\d{4}-(0[1-9]|1[0-2])$/,
+
+    depositsByMonth(bookings) {
+      const months = {};
+      (bookings || []).filter((b) => !b.cancelled).forEach((b) => (b.deposits || []).forEach((d) => {
+        const k = C.monthKey(d.date);
+        months[k] = (months[k] || 0) + Number(d.amount || 0);
+      }));
+      return months;
+    },
+    monthBase(bookings, key) {
+      return Math.round((maint.depositsByMonth(bookings)[key] || 0) * 100) / 100;
+    },
+    // الحد الشهري بالريال الكامل (يُقرّب للأسفل لتجنب الكسور)
+    cap(base) {
+      return Math.max(0, Math.floor(Number(base || 0) * MAINTENANCE_RATE + 1e-9));
+    },
+    // صافي المطلوب في شهر: الطلبات ناقص الملغاة
+    requested(entries, key) {
+      return (entries || []).reduce((s, e) => {
+        if (e.month !== key) return s;
+        return s + (e.type === 'reversal' ? -1 : 1) * (Number(e.amount) || 0);
+      }, 0);
+    },
+    reversedIds(entries) {
+      const set = new Set();
+      (entries || []).forEach((e) => { if (e.type === 'reversal' && e.refId) set.add(e.refId); });
+      return set;
+    },
+    summary(bookings, entries, key) {
+      const base = maint.monthBase(bookings, key);
+      const cap = maint.cap(base);
+      const requested = Math.max(0, maint.requested(entries, key));
+      return { month: key, base, cap, requested, remaining: Math.max(0, cap - requested) };
+    },
+    // المجموع بعد الصيانة = كل العرابين ناقص كل طلبات الصيانة غير الملغاة
+    netTotal(total, entries) {
+      const taken = (entries || []).reduce((s, e) => s + (e.type === 'reversal' ? -1 : 1) * (Number(e.amount) || 0), 0);
+      return total - Math.max(0, taken);
+    },
+    clean(input) {
+      const raw = Number(C.toLatinDigits(input.amount));
+      if (!isFinite(raw) || raw < 1) throw new C.UserError('اكتب مبلغا صحيحا، ريال واحد على الأقل');
+      const amount = Math.floor(raw);
+      if (amount > 1000000) throw new C.UserError('المبلغ كبير جدا، تأكد منه');
+      const month = String(input.month || '');
+      if (!maint.MONTH_RE.test(month)) throw new C.UserError('الشهر غير صحيح');
+      const note = String(input.note || '').trim().replace(/\s+/g, ' ').slice(0, 200);
+      return { amount, month, note };
+    }
+  };
 
   const ops = {
     async create(t, input) {
@@ -129,8 +192,45 @@
       const s = C.statusLog(before, after);
       if (s) t.addLog(id, s);
       return depId;
-    }
+    },
+
+    // cap يحسبه التطبيق من العرابين الحالية، والخادم لا يستطيع التحقق من القاعدة.
+    // المعاملة تعيد قراءة العداد وتتأكد أن المجموع لا يتجاوز الحد، فلا يتجاوزه ضغطان معا.
+    async requestMaintenance(t, input, cap) {
+      const v = maint.clean(input);
+      const capN = Math.floor(Number(cap));
+      if (!isFinite(capN) || capN < 0) throw new C.UserError('تعذر حساب الحد المسموح');
+      const counter = await t.getMonthCounter(v.month);
+      const requested = counter ? Number(counter.requested) || 0 : 0;
+      const remaining = Math.max(0, capN - requested);
+      if (remaining <= 0) throw new C.UserError('وصلت للحد المسموح لهذا الشهر');
+      if (v.amount > remaining) throw new C.UserError('المبلغ أكبر من المتبقي المسموح، المتبقي ' + C.money(remaining));
+      const id = t.newId();
+      t.setMaintenance(id, {
+        type: 'request', amount: v.amount, month: v.month, note: v.note, refId: null,
+        createdAt: t.stamp(), createdAtLocal: new Date().toISOString()
+      });
+      t.setMonthCounter(v.month, { requested: requested + v.amount });
+      return id;
+    },
+
+    // الإلغاء لا يحذف: يضيف سجلا عكسيا بمعرّف ثابت rev_ + معرّف الطلب فلا يتكرر
+    async reverseMaintenance(t, id) {
+      const req = await t.getMaintenance(id);
+      if (!req || req.type !== 'request') throw new C.UserError('طلب الصيانة غير موجود');
+      const revId = 'rev_' + id;
+      if (await t.getMaintenance(revId)) throw new C.UserError('هذا الطلب أُلغي من قبل');
+      const counter = await t.getMonthCounter(req.month);
+      const requested = counter ? Number(counter.requested) || 0 : 0;
+      t.setMaintenance(revId, {
+        type: 'reversal', amount: req.amount, month: req.month, note: req.note || '', refId: id,
+        createdAt: t.stamp(), createdAtLocal: new Date().toISOString()
+      });
+      t.setMonthCounter(req.month, { requested: Math.max(0, requested - req.amount) });
+      return revId;
+    },
   };
 
+  C.maint = maint;
   C.ops = ops;
 })();

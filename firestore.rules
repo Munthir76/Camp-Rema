@@ -27,5 +27,27 @@ service cloud.firestore {
     match /days/{day} {
       allow read, write: if signedIn();
     }
+
+    // طلبات الصيانة والتطوير: إضافة فقط، لا تعديل ولا حذف
+    // الإلغاء سجل عكسي معرّفه rev_ + معرّف الطلب فلا يمكن إلغاء الطلب مرتين
+    match /maintenance/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['type', 'amount', 'month', 'note', 'refId', 'createdAt', 'createdAtLocal'])
+        && request.resource.data.type in ['request', 'reversal']
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.month is string
+        && request.resource.data.month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+        && request.resource.data.note is string
+        && (request.resource.data.type == 'request'
+            || (request.resource.data.refId is string && id == 'rev_' + request.resource.data.refId));
+      allow update, delete: if false;
+    }
+
+    // عداد الصيانة الشهري، يُحدَّث داخل نفس معاملة الطلب
+    match /maintenanceMonths/{month} {
+      allow read, write: if signedIn();
+    }
   }
 }

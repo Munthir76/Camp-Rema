@@ -5,7 +5,7 @@
   - اتصالات Firestore وتسجيل الدخول: لا نتدخل فيها أبدا (شبكة فقط).
   عند تعديل الملفات غيّر رقم VERSION ليحصل الجميع على النسخة الجديدة.
 */
-const VERSION = 'camp-v1';
+const VERSION = 'camp-v2';
 const SHELL = [
   './',
   './index.html',
