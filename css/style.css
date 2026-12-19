@@ -514,7 +514,7 @@ a { color: var(--brand-ink); }
 .hist-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 14px; }
 .hist-foot strong { font-size: 17px; font-variant-numeric: tabular-nums; }
 .hist-item.is-cancelled { background: var(--surface-2); border-inline-start: 5px solid var(--line-strong); }
-.hist-item.is-cancelled .hist-name, .hist-item.is-cancelled .hist-dates, .hist-item.is-cancelled .dep-amt { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--ink-2); }
+.hist-item.is-cancelled .hist-name, .hist-item.is-cancelled .hist-dates { text-decoration: line-through; text-decoration-thickness: 2px; color: var(--ink-2); }
 
 .export-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .export-row .btn { padding: 0 10px; font-size: 15px; }
@@ -562,7 +562,7 @@ input::placeholder { color: var(--ink-3); opacity: 1; }
 @keyframes fadeUp { from { opacity: 0; transform: translateY(4px); } }
 
 .money-input { position: relative; }
-.money-input input { padding-inline-end: 56px; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.field .money-input input { padding-inline-end: 16px; padding-left: 60px; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .money-input .suffix { position: absolute; inset-inline-end: 16px; top: 50%; transform: translateY(-50%); color: var(--ink-2); font-weight: 600; }
 .quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .for-booking { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 10px 12px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); }
@@ -723,3 +723,12 @@ dialog { color: var(--ink); }
 
 /* مساحة أسفل التقويم حتى لا يغطي زر الحجز آخر المحتوى */
 @media (max-width: 899px) { #view-calendar { padding-bottom: 76px; } }
+
+/* ===== المبلغ المتفق عليه والمتبقي ===== */
+.agree b { color: var(--ink); }
+.remain-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 8px 0; padding: 9px 12px; border-radius: 12px; background: var(--tent); color: var(--tent-ink); border: 1.5px dashed var(--tent-line); font-weight: 600; }
+.remain-row strong { font-variant-numeric: tabular-nums; font-size: 17px; }
+.remain-row.done { background: var(--free); color: var(--free-ink); border: 1.5px solid var(--free-line); }
+.remain-row .ic { width: 18px; height: 18px; vertical-align: -3px; margin-inline-end: 4px; }
+.warn-note { color: var(--tent-ink); font-weight: 600; }
+.warn-note:empty { display: none; }

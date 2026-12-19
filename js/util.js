@@ -103,7 +103,12 @@
   }
 
   const depTotal = (b) => (b.deposits || []).reduce((s, d) => s + (Number(d.amount) || 0), 0);
-  const isConfirmed = (b) => (b.deposits || []).length > 0;
+  // الحجز مؤكد عندما يُسجَّل مبلغ مستلم أكبر من صفر (عربون مصحَّح إلى صفر لا يؤكد الحجز)
+  const hasMoney = (deps) => (deps || []).some((d) => Number(d.amount) > 0);
+  const isConfirmed = (b) => hasMoney(b.deposits);
+  const nz = (v) => (v == null || v === '' ? null : Number(v));
+  // المتبقي = الإجمالي المتفق عليه ناقص المستلم، ولا يظهر إلا بعد استلام أول مبلغ
+  const remaining = (b) => (nz(b.agreedTotal) == null || !isConfirmed(b) ? null : nz(b.agreedTotal) - depTotal(b));
   // حالة الحجز الزمنية
   function timeStatus(b, today) {
     today = today || todayStr();
@@ -122,15 +127,34 @@
     if (name.length > 60) throw new UserError('الاسم طويل جدا');
     if (!isValidYmd(start)) throw new UserError('اختر تاريخ البداية');
     const days = daysFor(start, nDays);
-    return { name, phone, start, end: days[days.length - 1], days };
+    // المبلغ الإجمالي والعربون المتفق عليهما: اتفاق فقط، اختياريان ولا يدخلان في المجاميع
+    const agreed = (raw, label) => {
+      const txt = toLatinDigits(raw);
+      if (txt === '') return null;
+      const n = Math.round(Number(txt) * 100) / 100;
+      if (!isFinite(n) || n < 0) throw new UserError(label + ': اكتب مبلغا صحيحا');
+      if (n > 1000000) throw new UserError(label + ': المبلغ كبير جدا، تأكد منه');
+      return n;
+    };
+    const agreedTotal = agreed(input.agreedTotal, 'الإجمالي المتفق عليه');
+    const agreedDeposit = agreed(input.agreedDeposit, 'العربون المتفق عليه');
+    if (agreedTotal != null && agreedDeposit != null && agreedDeposit > agreedTotal) {
+      throw new UserError('العربون المتفق عليه لا يزيد عن الإجمالي المتفق عليه');
+    }
+    return { name, phone, start, end: days[days.length - 1], days, agreedTotal, agreedDeposit };
   }
 
-  function cleanDeposit(input) {
-    const amount = Math.round(Number(toLatinDigits(input.amount)) * 100) / 100;
-    if (!isFinite(amount) || amount <= 0) throw new UserError('اكتب مبلغا صحيحا أكبر من صفر');
+  // الإضافة تتطلب مبلغا أكبر من صفر، أما تعديل مبلغ مسجل فيقبل أي قيمة بما فيها الصفر
+  function cleanDeposit(input, opts) {
+    const allowZero = !!(opts && opts.allowZero);
+    const txt = toLatinDigits(input.amount);
+    const amount = Math.round(Number(txt) * 100) / 100;
+    if (txt === '' || !isFinite(amount) || amount < 0 || (!allowZero && amount <= 0)) {
+      throw new UserError(allowZero ? 'اكتب مبلغا صحيحا، يمكن أن يكون صفرا' : 'اكتب مبلغا صحيحا أكبر من صفر');
+    }
     if (amount > 1000000) throw new UserError('المبلغ كبير جدا، تأكد منه');
     if (!isValidYmd(input.date)) throw new UserError('اختر تاريخ التحويل');
-    return { amount, date: input.date };
+    return { amount, date: input.date, kind: input.kind === 'balance' ? 'balance' : 'deposit' };
   }
 
   // ===== سجل التعديلات: نصوص قصيرة مقروءة =====
@@ -144,7 +168,16 @@
     deposit_delete: 'حذف عربون',
     status: 'تغيّر الحالة'
   };
-  const pick = (b) => ({ name: b.name, phone: b.phone || '', start: b.start, end: b.end, days: b.days.slice() });
+  const pick = (b) => ({
+    name: b.name, phone: b.phone || '', start: b.start, end: b.end, days: b.days.slice(),
+    agreedTotal: nz(b.agreedTotal), agreedDeposit: nz(b.agreedDeposit)
+  });
+  function agreeChange(label, a, b) {
+    if (a === b) return null;
+    if (a == null) return 'تحديد ' + label + ' ' + money(b);
+    if (b == null) return 'حذف ' + label;
+    return 'تغيير ' + label + ' من ' + money(a) + ' إلى ' + money(b);
+  }
 
   function editSummary(before, after) {
     const parts = [];
@@ -157,6 +190,9 @@
     if (before.days.join() !== after.days.join()) {
       parts.push('تغيير التاريخ من ' + fmtDaysBrief(before.days) + ' إلى ' + fmtDaysBrief(after.days));
     }
+    [agreeChange('الإجمالي المتفق عليه', nz(before.agreedTotal), nz(after.agreedTotal)),
+      agreeChange('العربون المتفق عليه', nz(before.agreedDeposit), nz(after.agreedDeposit))]
+      .forEach((x) => { if (x) parts.push(x); });
     return parts.join('، ');
   }
 
@@ -166,8 +202,8 @@
 
   // عند تغيّر عدد العرابين بين صفر وأكثر تتغير الحالة بين مبدئي ومؤكد
   function statusLog(beforeDeps, afterDeps) {
-    const was = beforeDeps.length > 0;
-    const now = afterDeps.length > 0;
+    const was = hasMoney(beforeDeps);
+    const now = hasMoney(afterDeps);
     if (was === now) return null;
     return now
       ? logEntry('status', 'أصبح الحجز مؤكدا بعد تسجيل العربون', { status: 'مبدئي' }, { status: 'مؤكد' })
@@ -201,7 +237,7 @@
     pad, ymd, parse, addDays, todayStr, daysFor, isValidYmd,
     fmtDay, fmtFull, fmtShort, fmtDaysBrief, fmtRange, fmtTime, monthKey, fmtMonthKey,
     fmtNum, money, toLatinDigits, uid, esc,
-    ConflictError, UserError, depTotal, isConfirmed, timeStatus,
+    ConflictError, UserError, depTotal, isConfirmed, nz, remaining, timeStatus,
     cleanBookingInput, cleanDeposit, ACTION_LABELS, pick, editSummary, logEntry, statusLog, errorMessage
   });
 })();

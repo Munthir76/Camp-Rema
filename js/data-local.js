@@ -146,8 +146,8 @@
       async seedDemo() {
         const T = C.todayStr();
         const samples = [
-          { name: 'فهد العتيبي', phone: '0551234567', start: C.addDays(T, 2), nDays: 2, deps: [[500, C.addDays(T, -3)]] },
-          { name: 'سعود الحربي', phone: '', start: C.addDays(T, 6), nDays: 1, deps: [] },
+          { name: 'فهد العتيبي', phone: '0551234567', start: C.addDays(T, 2), nDays: 2, agreedTotal: 1500, agreedDeposit: 500, deps: [[500, C.addDays(T, -3)]] },
+          { name: 'سعود الحربي', phone: '', start: C.addDays(T, 6), nDays: 1, agreedTotal: 1200, agreedDeposit: 400, deps: [] },
           { name: 'عبدالله القحطاني', phone: '0509876543', start: C.addDays(T, 11), nDays: 2, deps: [[300, C.addDays(T, -1)], [200, T]] },
           { name: 'ماجد الشهري', phone: '', start: C.addDays(T, -9), nDays: 2, deps: [[400, C.addDays(T, -20)]] },
           { name: 'تركي الزهراني', phone: '', start: C.addDays(T, -30), nDays: 1, deps: [[250, C.addDays(T, -40)]] },

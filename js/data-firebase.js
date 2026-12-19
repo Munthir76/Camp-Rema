@@ -1,7 +1,7 @@
 /*
   وضع Firebase الحقيقي: Firestore + تسجيل الدخول بكلمة مرور مشتركة.
   البنية:
-    bookings/{id}         الحجز {name, phone, start, end, days, createdAt, cancelled, deposits:[{id, amount, date}]}
+    bookings/{id}         الحجز {name, phone, start, end, days, agreedTotal, agreedDeposit (اتفاق فقط)، createdAt, cancelled, deposits:[{id, amount, date, kind: deposit|balance}]}
     bookings/{id}/log/{x} سجل التعديلات، إضافة فقط {at, seq, action, summary, before, after}
     days/{YYYY-MM-DD}     قفل اليوم {bookingId, name} ويمنع الحجز المزدوج داخل المعاملة
     maintenance/{id}      طلب صيانة أو سجل عكسي {type, amount, month, note, refId, createdAt, createdAtLocal}
@@ -50,6 +50,8 @@
         start: d.start,
         end: d.end,
         days: d.days || [d.start],
+        agreedTotal: d.agreedTotal == null ? null : Number(d.agreedTotal),
+        agreedDeposit: d.agreedDeposit == null ? null : Number(d.agreedDeposit),
         createdAt: toMs(d.createdAt),
         updatedAt: toMs(d.updatedAt),
         cancelled: !!d.cancelled,

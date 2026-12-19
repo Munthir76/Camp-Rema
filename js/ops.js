@@ -47,7 +47,8 @@
 
     depositsByMonth(bookings) {
       const months = {};
-      (bookings || []).filter((b) => !b.cancelled).forEach((b) => (b.deposits || []).forEach((d) => {
+      // كل المبالغ المستلمة تدخل، بما فيها عرابين الحجوزات الملغاة (العربون غير مسترد)
+      (bookings || []).forEach((b) => (b.deposits || []).forEach((d) => {
         const k = C.monthKey(d.date);
         months[k] = (months[k] || 0) + Number(d.amount || 0);
       }));
@@ -103,10 +104,13 @@
       const id = t.newId();
       t.setBooking(id, {
         name: v.name, phone: v.phone, start: v.start, end: v.end, days: v.days,
+        agreedTotal: v.agreedTotal, agreedDeposit: v.agreedDeposit,
         createdAt: t.stamp(), updatedAt: t.stamp(), cancelled: false, deposits: []
       });
       v.days.forEach((d) => t.setLock(d, { bookingId: id, name: v.name }));
-      t.addLog(id, C.logEntry('create', 'حجز ' + C.fmtDaysBrief(v.days) + ' باسم ' + v.name + '، الحالة مبدئي', null, C.pick(v)));
+      t.addLog(id, C.logEntry('create', 'حجز ' + C.fmtDaysBrief(v.days) + ' باسم ' + v.name + '، الحالة مبدئي' +
+        (v.agreedTotal != null ? '، الإجمالي المتفق عليه ' + C.money(v.agreedTotal) : '') +
+        (v.agreedDeposit != null ? '، العربون المتفق عليه ' + C.money(v.agreedDeposit) : ''), null, C.pick(v)));
       return id;
     },
 
@@ -120,7 +124,10 @@
       const locks = await readLocks(t, union.filter((d) => v.days.includes(d)), id);
       for (const d of union) if (!(d in locks)) locks[d] = await t.getLock(d);
       // الكتابة
-      t.updateBooking(id, { name: v.name, phone: v.phone, start: v.start, end: v.end, days: v.days, updatedAt: t.stamp() });
+      t.updateBooking(id, {
+        name: v.name, phone: v.phone, start: v.start, end: v.end, days: v.days,
+        agreedTotal: v.agreedTotal, agreedDeposit: v.agreedDeposit, updatedAt: t.stamp()
+      });
       b.days.forEach((d) => {
         if (!v.days.includes(d) && locks[d] && locks[d].bookingId === id) t.deleteLock(d);
       });
@@ -159,7 +166,7 @@
       const before = b.deposits || [];
       const after = before.concat([dep]);
       t.updateBooking(id, { deposits: after, updatedAt: t.stamp() });
-      t.addLog(id, C.logEntry('deposit_add', 'تسجيل عربون ' + C.money(dep.amount) + '، تحويل ' + C.fmtDay(dep.date), null, dep));
+      t.addLog(id, C.logEntry('deposit_add', (dep.kind === 'balance' ? 'تسجيل دفعة المتبقي ' : 'تسجيل عربون ') + C.money(dep.amount) + '، تحويل ' + C.fmtDay(dep.date), null, dep));
       const s = C.statusLog(before, after);
       if (s) t.addLog(id, s);
       return dep.id;
@@ -170,9 +177,10 @@
       const before = b.deposits || [];
       const old = before.find((d) => d.id === depId);
       if (!old) throw new C.UserError('هذا العربون غير موجود');
-      const v = C.cleanDeposit(input);
+      // تعديل المبلغ يقبل أي قيمة يدخلها المستخدم بما فيها الصفر
+      const v = Object.assign(C.cleanDeposit(input, { allowZero: true }), { kind: old.kind === 'balance' ? 'balance' : 'deposit' });
       const parts = [];
-      if (old.amount !== v.amount) parts.push('تغيير العربون من ' + C.money(old.amount) + ' إلى ' + C.money(v.amount));
+      if (old.amount !== v.amount) parts.push('تغيير ' + (v.kind === 'balance' ? 'دفعة المتبقي' : 'العربون') + ' من ' + C.money(old.amount) + ' إلى ' + C.money(v.amount));
       if (old.date !== v.date) parts.push('تغيير تاريخ التحويل من ' + C.fmtDay(old.date) + ' إلى ' + C.fmtDay(v.date));
       if (!parts.length) return depId;
       const nd = Object.assign({}, old, v);

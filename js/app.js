@@ -338,21 +338,41 @@
     ui.hydrateIcons(el);
   }
 
+  // الاتفاق (لا يدخل في المجاميع) والمتبقي (يظهر بعد استلام أول مبلغ فقط)
+  function agreeInfo(b) {
+    const t = C.nz(b.agreedTotal);
+    const d = C.nz(b.agreedDeposit);
+    let html = '';
+    if (t != null || d != null) {
+      const parts = [];
+      if (t != null) parts.push('الإجمالي المتفق عليه <b>' + C.money(t) + '</b>');
+      if (d != null) parts.push('العربون المتفق عليه <b>' + C.money(d) + '</b>');
+      html += '<p class="helper agree">' + parts.join('، ') + (C.isConfirmed(b) ? '' : ' (اتفاق فقط، لم يُستلم شيء)') + '</p>';
+    }
+    const rem = b.cancelled ? null : C.remaining(b);
+    if (rem != null) {
+      html += rem > 0
+        ? '<div class="remain-row"><span>المتبقي على العميل</span><strong>' + C.money(rem) + '</strong></div>'
+        : '<div class="remain-row done"><span>' + icon('check') + 'مسدّد بالكامل</span>' + (rem < 0 ? '<strong>زيادة ' + C.money(-rem) + '</strong>' : '') + '</div>';
+    }
+    return html;
+  }
+
   function depList(b, editable) {
     const deps = b.deposits || [];
     if (!deps.length) return '';
     return '<ul class="dep-list">' + deps.map((d) =>
-      '<li><span class="dep-amt">' + C.money(d.amount) + '</span><span class="dep-date">' + icon('clock') + 'تحويل ' + C.fmtShort(d.date) + '</span>' +
+      '<li><span class="dep-amt">' + C.money(d.amount) + '</span>' + (d.kind === 'balance' ? '<span class="tag upcoming">دفعة المتبقي</span>' : '') + '<span class="dep-date">' + icon('clock') + 'تحويل ' + C.fmtShort(d.date) + '</span>' +
       (editable
-        ? '<span class="dep-act"><button type="button" class="icon-btn small" data-action="edit-dep" data-id="' + b.id + '" data-dep="' + d.id + '" aria-label="تعديل عربون ' + C.money(d.amount) + '">' + icon('edit') + '</button>' +
-          '<button type="button" class="icon-btn small danger" data-action="del-dep" data-id="' + b.id + '" data-dep="' + d.id + '" aria-label="حذف عربون ' + C.money(d.amount) + '">' + icon('trash') + '</button></span>'
+        ? '<span class="dep-act"><button type="button" class="icon-btn small" data-action="edit-dep" data-id="' + b.id + '" data-dep="' + d.id + '" aria-label="تعديل مبلغ ' + C.money(d.amount) + '">' + icon('edit') + '</button>' +
+          '<button type="button" class="icon-btn small danger" data-action="del-dep" data-id="' + b.id + '" data-dep="' + d.id + '" aria-label="حذف مبلغ ' + C.money(d.amount) + '">' + icon('trash') + '</button></span>'
         : '') +
       '</li>').join('') + '</ul>';
   }
 
   function depChip(b) {
     return C.isConfirmed(b)
-      ? '<span class="chip ok">' + icon('check') + 'عربون ' + C.money(C.depTotal(b)) + '</span>'
+      ? '<span class="chip ok">' + icon('check') + 'مستلم ' + C.money(C.depTotal(b)) + '</span>'
       : '<span class="chip none">' + icon('hourglass') + 'بدون عربون</span>';
   }
 
@@ -362,9 +382,11 @@
       '<div class="bk-top"><span class="avatar ' + st.key + '" aria-hidden="true">' + esc(initial(b.name)) + '</span>' +
       '<div class="bk-id"><h3>' + esc(b.name) + '</h3><p class="muted">' + C.fmtRange(b) + '، ' + nDaysLabel(b) + '</p></div></div>' +
       '<div class="bk-status">' + depChip(b) + '<span class="helper">' + st.label + ': ' + st.help + '</span></div>' +
+      agreeInfo(b) +
       depList(b, true) +
       '<div class="card-actions">' +
         '<button type="button" class="btn btn-tonal btn-sm" data-action="add-dep" data-id="' + b.id + '">' + icon('plus') + 'إضافة عربون</button>' +
+        (C.isConfirmed(b) ? '<button type="button" class="btn btn-tonal btn-sm" data-action="add-balance" data-id="' + b.id + '">' + icon('coins') + 'دفعة المتبقي</button>' : '') +
         '<button type="button" class="btn btn-ghost btn-sm" data-action="open-booking" data-id="' + b.id + '">التفاصيل</button>' +
       '</div></article>';
   }
@@ -377,10 +399,11 @@
       return;
     }
     const active = state.bookings.filter((b) => !b.cancelled);
-    const total = active.reduce((s, b) => s + C.depTotal(b), 0);
+    // كل المبالغ المستلمة، وتشمل عرابين الحجوزات الملغاة (العربون غير مسترد)
+    const total = state.bookings.reduce((s, b) => s + C.depTotal(b), 0);
     const tentative = active.filter((b) => !C.isConfirmed(b)).length;
     const cancelled = state.bookings.length - active.length;
-    const depCount = active.reduce((s, b) => s + (b.deposits || []).length, 0);
+    const depCount = state.bookings.reduce((s, b) => s + (b.deposits || []).length, 0);
 
     // حسب الشهر: تاريخ التحويل
     const months = C.maint.depositsByMonth(state.bookings);
@@ -394,7 +417,7 @@
           '<div class="total-deco" aria-hidden="true"></div>' +
           '<p class="total-label">' + icon('coins') + 'مجموع العرابين</p>' +
           '<p class="total-num"><span id="total-val" data-value="0">0</span> <small>ر.س</small></p>' +
-          '<p class="total-help">مجموع العرابين المسجلة، بدون الحجوزات الملغاة</p>' +
+          '<p class="total-help">كل المبالغ المستلمة (عربون ودفعات المتبقي)، وتشمل عرابين الحجوزات الملغاة</p>' +
           '<div class="total-net"><span>المجموع بعد الصيانة</span><strong><span id="net-val">0</span> ر.س</strong></div>' +
           '<div class="total-stats" id="total-stats"></div>' +
         '</div>' +
@@ -418,7 +441,7 @@
     $('#total-stats', el).innerHTML =
       '<div><strong>' + active.length + '</strong><span>حجز فعّال</span></div>' +
       '<div><strong>' + tentative + '</strong><span>مبدئي بلا عربون</span></div>' +
-      '<div><strong>' + depCount + '</strong><span>عربون مسجل</span></div>' +
+      '<div><strong>' + depCount + '</strong><span>دفعة مسجلة</span></div>' +
       '<div><strong>' + cancelled + '</strong><span>ملغي</span></div>';
     const tv = $('#total-val', el);
     if (state.view === 'history') {
@@ -636,11 +659,12 @@
       (b.cancelled ? '' : '<span class="pill ' + st.key + '">' + icon(st.ic) + st.label + '</span>') + '</div>' +
       '<p class="muted hist-dates">' + icon('calendar') + C.fmtRange(b) + '، ' + nDaysLabel(b) + '</p>' +
       '<p class="helper">' + st.label + ': ' + st.help + '</p>' +
+      agreeInfo(b) +
       depList(b, false) +
       '<div class="hist-foot">' +
-        (b.cancelled
-          ? '<span class="muted">غير محسوب في المجموع، الحجز ملغي</span>'
-          : '<span class="muted">مجموع عربون الحجز</span><strong>' + C.money(tot) + '</strong>') +
+        (b.cancelled && !tot
+          ? '<span class="muted">لم يُستلم شيء، الحجز ملغي</span>'
+          : '<span class="muted">' + (b.cancelled ? 'المستلم قبل الإلغاء' : 'المستلم من الحجز') + '</span><strong>' + C.money(tot) + '</strong>') +
       '</div>' +
       '<div class="card-actions">' +
         (b.cancelled
@@ -682,10 +706,12 @@
         '<div><dt>' + icon('phone') + 'الجوال</dt><dd>' + (b.phone ? '<a class="phone-link" dir="ltr" href="tel:' + esc(b.phone) + '">' + esc(b.phone) + '</a>' : '<span class="muted">لم يُسجّل رقم</span>') + '</dd></div>' +
       '</dl>' +
       '<div class="dep-box">' +
-        '<div class="dep-sum"><span>مجموع العربون</span><strong>' + C.money(C.depTotal(b)) + '</strong></div>' +
+        '<div class="dep-sum"><span>المستلم من العميل</span><strong>' + C.money(C.depTotal(b)) + '</strong></div>' +
         '<p class="helper">' + (C.isConfirmed(b) ? 'المبالغ التي حوّلها العميل لهذا الحجز' : 'لم يُسجّل عربون، سجّله عند وصول التحويل') + '</p>' +
+        agreeInfo(b) +
         depList(b, true) +
         (b.cancelled ? '' : '<button type="button" class="btn btn-tonal btn-block" data-action="add-dep" data-id="' + b.id + '">' + icon('plus') + 'إضافة عربون</button>') +
+        (!b.cancelled && C.isConfirmed(b) ? '<button type="button" class="btn btn-tonal btn-block" data-action="add-balance" data-id="' + b.id + '">' + icon('coins') + 'تسجيل دفعة المتبقي</button>' : '') +
       '</div>' +
       (b.cancelled
         ? '<div class="act-grid one"><div><button type="button" class="btn btn-outline btn-block" data-action="restore" data-id="' + b.id + '">' + icon('undo') + 'استرجاع الحجز</button><p class="helper">يعود الحجز إن كان اليوم ما زال متاحا</p></div></div>'
@@ -771,6 +797,12 @@
         '<div class="field"><label for="bf-phone">رقم الجوال <span class="opt">(اختياري)</span></label>' +
         '<input id="bf-phone" name="phone" type="tel" inputmode="tel" dir="ltr" autocomplete="off" value="' + esc(b ? b.phone : '') + '" aria-describedby="bf-phone-h">' +
         '<p class="helper" id="bf-phone-h">للتواصل مع العميل عند الحاجة</p></div>' +
+        '<div class="field"><label for="bf-total">المبلغ الإجمالي المتفق عليه <span class="opt">(اختياري)</span></label>' +
+          '<div class="money-input"><input id="bf-total" name="agreedTotal" inputmode="decimal" dir="ltr" autocomplete="off" value="' + (b && b.agreedTotal != null ? b.agreedTotal : '') + '" aria-describedby="bf-total-h"><span class="suffix" aria-hidden="true">ر.س</span></div>' +
+          '<p class="helper" id="bf-total-h">اتفاق فقط للوضوح، لا يدخل في المجموع</p></div>' +
+        '<div class="field"><label for="bf-adep">العربون المتفق عليه <span class="opt">(اختياري)</span></label>' +
+          '<div class="money-input"><input id="bf-adep" name="agreedDeposit" inputmode="decimal" dir="ltr" autocomplete="off" value="' + (b && b.agreedDeposit != null ? b.agreedDeposit : '') + '" aria-describedby="bf-adep-h"><span class="suffix" aria-hidden="true">ر.س</span></div>' +
+          '<p class="helper" id="bf-adep-h">لا يتأكد الحجز إلا عندما تسجّل أنت استلام العربون</p></div>' +
         '<fieldset class="field"><legend>المدة</legend>' +
           '<div class="seg" role="radiogroup">' +
             '<input type="radio" id="bf-d1" name="nDays" value="1"' + (n === 1 ? ' checked' : '') + '><label for="bf-d1">يوم واحد</label>' +
@@ -800,6 +832,8 @@
     return {
       name: f.name.value,
       phone: f.phone.value,
+      agreedTotal: f.agreedTotal.value,
+      agreedDeposit: f.agreedDeposit.value,
       start: f.start.value,
       nDays: f.querySelector('input[name=nDays]:checked').value
     };
@@ -898,39 +932,55 @@
   }
 
   // ---------- نموذج العربون ----------
-  function openDepositForm(id, depId) {
+  function openDepositForm(id, depId, kindArg) {
     const b = state.byId[id];
     if (!b) return;
     const dep = depId ? (b.deposits || []).find((d) => d.id === depId) : null;
     if (state.logUnsub) { state.logUnsub(); state.logUnsub = null; }
     state.sheet = { kind: 'deposit', id, depId };
     const first = !dep && !C.isConfirmed(b);
+    const kind = dep ? (dep.kind === 'balance' ? 'balance' : 'deposit') : (kindArg === 'balance' ? 'balance' : 'deposit');
+    const isBal = kind === 'balance';
+    const rem = C.remaining(b);
+    // المتفق عليه: يُعبّأ مسبقا ويُنبَّه فقط إن اختلف المبلغ، ولا يمنع أي إدخال
+    const expected = isBal ? (rem != null && rem > 0 ? rem : null) : (first ? C.nz(b.agreedDeposit) : null);
+    const pre = dep ? dep.amount : (expected != null ? expected : '');
     const html =
-      '<h2 id="sheet-title">' + (dep ? 'تعديل العربون' : 'إضافة عربون') + '</h2>' +
-      '<p class="helper">سجّل المبلغ الذي حوّله العميل وتاريخ التحويل</p>' +
+      '<h2 id="sheet-title">' + (dep ? (isBal ? 'تعديل دفعة المتبقي' : 'تعديل العربون') : isBal ? 'تسجيل دفعة المتبقي' : 'إضافة عربون') + '</h2>' +
+      '<p class="helper">' + (isBal ? 'سجّل ما دفعه العميل من المتبقي وتاريخ التحويل' : 'سجّل المبلغ الذي حوّله العميل وتاريخ التحويل') + '</p>' +
       '<div class="for-booking"><span class="avatar ' + statusInfo(b).key + '" aria-hidden="true">' + esc(initial(b.name)) + '</span><div><b>' + esc(b.name) + '</b><span class="muted">' + C.fmtRange(b) + '</span></div></div>' +
       '<form id="dep-form" class="form" novalidate>' +
         '<div class="field"><label for="df-amount">المبلغ</label>' +
-          '<div class="money-input"><input id="df-amount" name="amount" inputmode="decimal" dir="ltr" autocomplete="off" required value="' + (dep ? dep.amount : '') + '" aria-describedby="df-amount-h df-amount-e"><span class="suffix" aria-hidden="true">ر.س</span></div>' +
+          '<div class="money-input"><input id="df-amount" name="amount" inputmode="decimal" dir="ltr" autocomplete="off" required value="' + pre + '" aria-describedby="df-amount-h df-amount-e"><span class="suffix" aria-hidden="true">ر.س</span></div>' +
           '<div class="quick" aria-label="مبالغ سريعة">' + [100, 200, 300, 500, 1000].map((a) => '<button type="button" class="chip-btn" data-action="quick-amount" data-amount="' + a + '">' + C.fmtNum(a) + '</button>').join('') + '</div>' +
-          '<p class="helper" id="df-amount-h">بالريال، اكتب المبلغ المحوّل فقط</p><p class="field-error" id="df-amount-e" role="alert"></p></div>' +
+          '<p class="helper" id="df-amount-h">' + (expected != null ? (isBal ? 'المتبقي على العميل ' : 'العربون المتفق عليه ') + C.money(expected) + '، يمكنك تغيير المبلغ' : 'بالريال، اكتب المبلغ المحوّل فقط') + '</p>' +
+          '<p class="helper warn-note" id="df-diff" aria-live="polite"></p><p class="field-error" id="df-amount-e" role="alert"></p></div>' +
         '<div class="field"><label for="df-date">تاريخ التحويل</label>' +
           '<input id="df-date" name="date" type="date" required value="' + (dep ? dep.date : C.todayStr()) + '" aria-describedby="df-date-h">' +
           '<p class="helper" id="df-date-h">اليوم الذي وصل فيه التحويل</p></div>' +
         '<p class="form-error" id="df-error" role="alert"></p>' +
-        '<button type="submit" class="btn btn-primary btn-block" id="df-submit">' + icon('check') + 'حفظ العربون</button>' +
+        '<button type="submit" class="btn btn-primary btn-block" id="df-submit">' + icon('check') + (isBal ? 'حفظ الدفعة' : 'حفظ العربون') + '</button>' +
         '<p class="helper center">' + (first ? 'بعد الحفظ يصبح الحجز مؤكدا' : 'يُسجّل في سجل تعديلات الحجز') + '</p>' +
         (dep ? '<button type="button" class="btn btn-ghost btn-block danger-text" data-action="del-dep" data-id="' + id + '" data-dep="' + dep.id + '">' + icon('trash') + 'حذف هذا العربون</button>' : '') +
       '</form>';
     const body = ui.openSheet(html, { kind: 'deposit', focus: '#df-amount', onClose: onSheetClosed });
+    const diff = () => {
+      const f = $('#dep-form');
+      const n = Number(C.toLatinDigits(f.amount.value));
+      $('#df-diff').textContent = expected != null && f.amount.value !== '' && isFinite(n) && n !== expected
+        ? 'تنبيه: المبلغ يختلف عن المتفق عليه (' + C.money(expected) + ')، وسيُحفظ كما كتبته' : '';
+    };
+    $('#dep-form', body).addEventListener('input', diff);
+    $('#dep-form', body).addEventListener('click', () => setTimeout(diff, 0));
+    diff();
     $('#dep-form', body).addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target;
-      const input = { amount: f.amount.value, date: f.date.value };
+      const input = { amount: f.amount.value, date: f.date.value, kind };
       $('#df-error').textContent = '';
       $('#df-amount-e').textContent = '';
       f.amount.removeAttribute('aria-invalid');
-      try { C.cleanDeposit(input); } catch (err) {
+      try { C.cleanDeposit(input, { allowZero: !!dep }); } catch (err) {
         $('#df-amount-e').textContent = err.message;
         f.amount.setAttribute('aria-invalid', 'true');
         f.amount.focus();
@@ -939,7 +989,8 @@
       try {
         await withBusy($('#df-submit'), 'جارٍ الحفظ…', () => (dep ? state.store.updateDeposit(id, dep.id, input) : state.store.addDeposit(id, input)));
         ui.closeSheet();
-        ui.toast(dep ? 'تم تعديل العربون' : 'تم تسجيل عربون ' + C.money(C.cleanDeposit(input).amount) + (first ? '، الحجز الآن مؤكد' : ''));
+        const amt = C.cleanDeposit(input, { allowZero: !!dep }).amount;
+        ui.toast(dep ? 'تم تعديل المبلغ' : 'تم تسجيل ' + (isBal ? 'دفعة المتبقي ' : 'عربون ') + C.money(amt) + (first ? '، الحجز الآن مؤكد' : ''));
       } catch (err) {
         $('#df-error').textContent = C.errorMessage(err);
         ui.toast(C.errorMessage(err), { type: 'error' });
@@ -953,7 +1004,8 @@
     if (!b) return;
     const ok = await ui.confirmDialog({
       title: 'إلغاء حجز ' + b.name + '؟',
-      message: 'يتحرر ' + C.fmtDaysBrief(b.days) + ' للحجز، ويبقى الحجز في السجل مشطوبا ولا يُحسب عربونه.',
+      message: 'يتحرر ' + C.fmtDaysBrief(b.days) + ' للحجز، ويبقى الحجز في السجل مشطوبا.' +
+        (C.depTotal(b) > 0 ? ' العربون غير مسترد، فيبقى ما استلمته (' + C.money(C.depTotal(b)) + ') محسوبا في المجموع.' : ''),
       ok: 'نعم، ألغِ الحجز',
       cancel: 'تراجع',
       icon: 'ban'
@@ -986,7 +1038,7 @@
     const last = b.deposits.length === 1;
     const ok = await ui.confirmDialog({
       title: 'حذف عربون ' + C.money(d.amount) + '؟',
-      message: 'استخدمه فقط إن سُجّل بالخطأ.' + (last ? ' سيعود الحجز مبدئيا.' : '') + ' يبقى الحذف ظاهرا في سجل التعديلات.',
+      message: 'استخدمه فقط إن سُجّل بالخطأ، ويمكنك بدلا من ذلك تعديل المبلغ.' + (last ? ' سيعود الحجز مبدئيا.' : '') + ' يبقى الحذف ظاهرا في سجل التعديلات.',
       ok: 'نعم، احذف',
       icon: 'trash'
     });
@@ -1011,25 +1063,28 @@
       const data = {
         app: 'camp-bookings',
         exportedAt: new Date().toISOString(),
-        totalDeposits: list.filter((b) => !b.cancelled).reduce((s, b) => s + C.depTotal(b), 0),
+        totalDeposits: list.reduce((s, b) => s + C.depTotal(b), 0),
         maintenanceRate: C.maint.RATE,
-        totalAfterMaintenance: C.maint.netTotal(list.filter((b) => !b.cancelled).reduce((s, b) => s + C.depTotal(b), 0), state.maint),
+        totalAfterMaintenance: C.maint.netTotal(list.reduce((s, b) => s + C.depTotal(b), 0), state.maint),
         maintenance: maintSorted().map((e) => ({ id: e.id, type: e.type, amount: e.amount, month: e.month, note: e.note, refId: e.refId, createdAt: e.createdAtLocal || (e.createdAt ? new Date(e.createdAt).toISOString() : null) })),
         bookings: list.map((b) => Object.assign({}, b, {
           status: b.cancelled ? 'cancelled' : C.isConfirmed(b) ? 'confirmed' : 'tentative',
           depositsTotal: C.depTotal(b),
+          remaining: b.cancelled ? null : C.remaining(b),
           log: (logs[b.id] || []).map((l) => ({ at: l.at ? new Date(l.at).toISOString() : null, action: l.action, summary: l.summary, before: l.before, after: l.after }))
         }))
       };
       ui.download('camp-backup-' + stamp + '.json', JSON.stringify(data, null, 2), 'application/json');
     } else {
       const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
-      const head = ['رقم الحجز', 'اسم العميل', 'الجوال', 'من', 'إلى', 'عدد الأيام', 'الحالة', 'مبلغ العربون', 'تاريخ التحويل', 'مجموع عربون الحجز'];
+      const head = ['رقم الحجز', 'اسم العميل', 'الجوال', 'من', 'إلى', 'عدد الأيام', 'الحالة', 'مبلغ العربون', 'تاريخ التحويل', 'مجموع عربون الحجز', 'الإجمالي المتفق عليه', 'العربون المتفق عليه', 'المتبقي', 'نوع الدفعة'];
       const rows = [head];
       list.forEach((b) => {
         const st = statusInfo(b).label;
         const deps = b.deposits && b.deposits.length ? b.deposits : [null];
-        deps.forEach((d) => rows.push([b.id, b.name, b.phone, b.start, b.end, b.days.length, st, d ? d.amount : '', d ? d.date : '', C.depTotal(b)]));
+        deps.forEach((d) => rows.push([b.id, b.name, b.phone, b.start, b.end, b.days.length, st, d ? d.amount : '', d ? d.date : '', C.depTotal(b),
+          C.nz(b.agreedTotal) == null ? '' : C.nz(b.agreedTotal), C.nz(b.agreedDeposit) == null ? '' : C.nz(b.agreedDeposit),
+          b.cancelled || C.remaining(b) == null ? '' : C.remaining(b), d ? (d.kind === 'balance' ? 'دفعة المتبقي' : 'عربون') : '']));
       });
       const me = maintSorted();
       if (me.length) {
@@ -1131,6 +1186,7 @@
       case 'cancel-booking': cancelBooking(id); break;
       case 'restore': restore(id); break;
       case 'add-dep': openDepositForm(id); break;
+      case 'add-balance': openDepositForm(id, null, 'balance'); break;
       case 'edit-dep': openDepositForm(id, t.dataset.dep); break;
       case 'del-dep': deleteDeposit(id, t.dataset.dep); break;
       case 'quick-amount': { const i = $('#df-amount'); i.value = t.dataset.amount; i.focus(); break; }
