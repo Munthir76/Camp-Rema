@@ -139,7 +139,7 @@
       addDeposit: (id, input) => transact((t) => C.ops.addDeposit(t, id, input)),
       updateDeposit: (id, depId, input) => transact((t) => C.ops.editDeposit(t, id, depId, input)),
       deleteDeposit: (id, depId) => transact((t) => C.ops.deleteDeposit(t, id, depId)),
-      requestMaintenance: (input, cap) => transact((t) => C.ops.requestMaintenance(t, input, cap)),
+      requestMaintenance: (input) => transact((t) => C.ops.requestMaintenance(t, input)),
       reverseMaintenance: (id) => transact((t) => C.ops.reverseMaintenance(t, id)),
 
       // بيانات تجريبية للمعاينة فقط

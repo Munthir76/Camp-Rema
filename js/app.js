@@ -482,12 +482,7 @@
     }
     const sm = C.maint.summary(state.bookings, state.maint, key);
     const isCurrent = key === thisMonthKey();
-    let why = '';
-    if (sm.remaining <= 0) {
-      why = sm.cap <= 0
-        ? 'لا يوجد مبلغ مسموح في هذا الشهر، لم تصل عرابين تكفي بعد.'
-        : 'وصلت للحد المسموح لهذا الشهر، لا يمكن طلب المزيد.';
-    }
+    const over = sm.remaining < 0;
     return head +
       '<div class="cal-head maint-nav">' +
         '<button type="button" class="icon-btn" data-action="maint-month" data-dir="-1" aria-label="الشهر السابق">' + icon('prev') + '</button>' +
@@ -499,11 +494,11 @@
         '<div><dt>مجموع هذا الشهر</dt><dd>' + C.money(sm.base) + '</dd></div>' +
         '<div><dt>الحد المسموح ' + rateText() + '</dt><dd>' + C.money(sm.cap) + '</dd></div>' +
         '<div><dt>تم طلبه</dt><dd>' + C.money(sm.requested) + '</dd></div>' +
-        '<div class="strong"><dt>المتبقي المسموح</dt><dd>' + C.money(sm.remaining) + '</dd></div>' +
+        '<div class="strong' + (over ? ' over' : '') + '"><dt>' + (over ? 'تجاوز الحد المسموح' : 'المتبقي المسموح') + '</dt><dd>' + (over ? '<span dir="ltr">-' + C.fmtNum(-sm.remaining) + '</span> ر.س' : C.money(sm.remaining)) + '</dd></div>' +
       '</dl>' +
       '<p class="helper">يحق لنواف أخذ ' + rateText() + ' من مجموع الشهر للصيانة والتطوير. اضغط الزر ليُسجَّل المبلغ ويُخصم من المجموع. يُقرَّب الحد للأسفل إلى ريال كامل.</p>' +
-      '<button type="button" class="btn btn-primary btn-block maint-btn" data-action="maint-open"' + (why ? ' disabled aria-describedby="maint-why"' : '') + '>' + icon('wrench') + 'طلب صيانة</button>' +
-      (why ? '<p class="helper maint-why" id="maint-why">' + why + '</p>' : '');
+      (over ? '<p class="helper maint-over-note">تم أخذ ' + C.money(-sm.remaining) + ' فوق الحد المسموح لهذا الشهر. التطبيق لا يمنع الطلب، لكنه يوضح التجاوز.</p>' : '') +
+      '<button type="button" class="btn btn-primary btn-block maint-btn" data-action="maint-open">' + icon('wrench') + 'طلب صيانة</button>';
   }
 
   function maintLogHtml() {
@@ -530,7 +525,7 @@
   function openMaintForm() {
     const key = state.maintMonth;
     const sm = C.maint.summary(state.bookings, state.maint, key);
-    if (sm.remaining <= 0) { ui.toast('لا يوجد مبلغ متبقٍ مسموح لهذا الشهر', { type: 'info' }); return; }
+    const allowed = Math.max(0, sm.remaining);
     if (state.logUnsub) { state.logUnsub(); state.logUnsub = null; }
     state.sheet = { kind: 'maint' };
     const html =
@@ -538,8 +533,9 @@
       '<p class="helper">شهر ' + C.fmtMonthKey(key) + '، المتبقي المسموح ' + C.money(sm.remaining) + '</p>' +
       '<form id="maint-form" class="form" novalidate>' +
         '<div class="field"><label for="mf-amount">المبلغ</label>' +
-          '<div class="money-input"><input id="mf-amount" name="amount" inputmode="numeric" dir="ltr" autocomplete="off" required value="' + sm.remaining + '" aria-describedby="mf-amount-h mf-amount-e"><span class="suffix" aria-hidden="true">ر.س</span></div>' +
-          '<p class="helper" id="mf-amount-h">ريال كامل، يمكنك تقليله ولا يزيد عن ' + C.money(sm.remaining) + '</p><p class="field-error" id="mf-amount-e" role="alert"></p></div>' +
+          '<div class="money-input"><input id="mf-amount" name="amount" inputmode="numeric" dir="ltr" autocomplete="off" required value="' + allowed + '" aria-describedby="mf-amount-h mf-amount-e"><span class="suffix" aria-hidden="true">ر.س</span></div>' +
+          '<p class="helper" id="mf-amount-h">ريال كامل. المسموح الآن ' + C.money(allowed) + '، وإن زدت عنه يُسجَّل التجاوز ولا يُمنع</p>' +
+          '<p class="helper over-note" id="mf-over" aria-live="polite"></p><p class="field-error" id="mf-amount-e" role="alert"></p></div>' +
         '<div class="field"><label for="mf-note">ملاحظة <span class="opt">(اختياري)</span></label>' +
           '<input id="mf-note" name="note" type="text" maxlength="200" autocomplete="off" aria-describedby="mf-note-h">' +
           '<p class="helper" id="mf-note-h">مثلا: إصلاح الخيمة أو شراء إضاءة</p></div>' +
@@ -548,6 +544,10 @@
         '<p class="helper center">ستظهر رسالة تأكيد قبل الحفظ</p>' +
       '</form>';
     const body = ui.openSheet(html, { kind: 'maint', focus: '#mf-amount', onClose: onSheetClosed });
+    $('#maint-form', body).addEventListener('input', () => {
+      const n = Math.floor(Number(C.toLatinDigits($('#mf-amount').value)));
+      $('#mf-over').textContent = isFinite(n) && n > allowed ? 'تنبيه: يتجاوز الحد المسموح بمقدار ' + C.money(n - allowed) + '، وسيُحفظ كما كتبته' : '';
+    });
     $('#maint-form', body).addEventListener('submit', submitMaint);
   }
 
@@ -562,7 +562,6 @@
     let v;
     try {
       v = C.maint.clean({ amount: f.amount.value, note: f.note.value, month: key });
-      if (v.amount > sm.remaining) throw new C.UserError('المبلغ أكبر من المتبقي المسموح، المتبقي ' + C.money(sm.remaining));
     } catch (err) {
       $('#mf-amount-e').textContent = err.message;
       f.amount.setAttribute('aria-invalid', 'true');
@@ -571,7 +570,10 @@
     }
     const ok = await ui.confirmDialog({
       title: 'تأكيد طلب الصيانة',
-      message: 'سيُسجَّل مبلغ ' + C.money(v.amount) + ' لشهر ' + C.fmtMonthKey(key) + ' ويُخصم من المجموع. المتبقي بعده ' + C.money(sm.remaining - v.amount) + '.',
+      message: 'سيُسجَّل مبلغ ' + C.money(v.amount) + ' لشهر ' + C.fmtMonthKey(key) + ' ويُخصم من المجموع. ' +
+        (sm.remaining - v.amount < 0
+          ? 'هذا يتجاوز الحد المسموح بمقدار ' + C.money(v.amount - Math.max(0, sm.remaining)) + '، وسيظهر المتبقي بالسالب.'
+          : 'المتبقي بعده ' + C.money(sm.remaining - v.amount) + '.'),
       ok: 'نعم، سجّل الطلب',
       cancel: 'رجوع',
       icon: 'wrench',
@@ -579,7 +581,7 @@
     });
     if (!ok) return;
     try {
-      await withBusy($('#mf-submit'), 'جارٍ الحفظ…', () => state.store.requestMaintenance(v, sm.cap));
+      await withBusy($('#mf-submit'), 'جارٍ الحفظ…', () => state.store.requestMaintenance(v));
       ui.closeSheet();
       ui.toast('تم تسجيل طلب صيانة بمبلغ ' + C.money(v.amount));
     } catch (err) {

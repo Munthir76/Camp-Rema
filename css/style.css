@@ -732,3 +732,7 @@ dialog { color: var(--ink); }
 .remain-row .ic { width: 18px; height: 18px; vertical-align: -3px; margin-inline-end: 4px; }
 .warn-note { color: var(--tent-ink); font-weight: 600; }
 .warn-note:empty { display: none; }
+.maint-rows .strong.over { background: var(--danger-soft); border-color: var(--danger); }
+.maint-rows .strong.over dt, .maint-rows .strong.over dd { color: var(--danger); }
+.maint-over-note, .over-note { color: var(--danger); font-weight: 600; }
+.over-note:empty { display: none; }

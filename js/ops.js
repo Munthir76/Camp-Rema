@@ -77,7 +77,8 @@
       const base = maint.monthBase(bookings, key);
       const cap = maint.cap(base);
       const requested = Math.max(0, maint.requested(entries, key));
-      return { month: key, base, cap, requested, remaining: Math.max(0, cap - requested) };
+      // المتبقي قد يكون سالبا إذا تجاوزت الطلبات الحد، فالنظام لا يمنع بل يوضح التجاوز
+      return { month: key, base, cap, requested, remaining: cap - requested };
     },
     // المجموع بعد الصيانة = كل العرابين ناقص كل طلبات الصيانة غير الملغاة
     netTotal(total, entries) {
@@ -202,17 +203,12 @@
       return depId;
     },
 
-    // cap يحسبه التطبيق من العرابين الحالية، والخادم لا يستطيع التحقق من القاعدة.
-    // المعاملة تعيد قراءة العداد وتتأكد أن المجموع لا يتجاوز الحد، فلا يتجاوزه ضغطان معا.
-    async requestMaintenance(t, input, cap) {
+    // الحد 20% تنبيه وليس منعا: الطلب يُقبل دائما والتطبيق يوضح التجاوز بقيمة سالبة.
+    // المعاملة تحدّث عداد الشهر مع الطلب في نفس الوقت (الوسيط الثاني للتوافق ولا يُستخدم).
+    async requestMaintenance(t, input) {
       const v = maint.clean(input);
-      const capN = Math.floor(Number(cap));
-      if (!isFinite(capN) || capN < 0) throw new C.UserError('تعذر حساب الحد المسموح');
       const counter = await t.getMonthCounter(v.month);
       const requested = counter ? Number(counter.requested) || 0 : 0;
-      const remaining = Math.max(0, capN - requested);
-      if (remaining <= 0) throw new C.UserError('وصلت للحد المسموح لهذا الشهر');
-      if (v.amount > remaining) throw new C.UserError('المبلغ أكبر من المتبقي المسموح، المتبقي ' + C.money(remaining));
       const id = t.newId();
       t.setMaintenance(id, {
         type: 'request', amount: v.amount, month: v.month, note: v.note, refId: null,
