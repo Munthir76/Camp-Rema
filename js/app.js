@@ -715,6 +715,9 @@
         (b.cancelled ? '' : '<button type="button" class="btn btn-tonal btn-block" data-action="add-dep" data-id="' + b.id + '">' + icon('plus') + 'إضافة عربون</button>') +
         (!b.cancelled && C.isConfirmed(b) ? '<button type="button" class="btn btn-tonal btn-block" data-action="add-balance" data-id="' + b.id + '">' + icon('coins') + 'تسجيل دفعة المتبقي</button>' : '') +
       '</div>' +
+      (!b.cancelled && b.end >= C.todayStr()
+        ? '<button type="button" class="btn btn-outline btn-block cal-btn" data-action="add-cal" data-id="' + b.id + '">' + icon('calendar') + 'إضافة للتقويم مع تذكير</button><p class="helper center">ينبهك الجوال قبل الحجز، وتختار أنت الوقت</p>'
+        : '') +
       (b.cancelled
         ? '<div class="act-grid one"><div><button type="button" class="btn btn-outline btn-block" data-action="restore" data-id="' + b.id + '">' + icon('undo') + 'استرجاع الحجز</button><p class="helper">يعود الحجز إن كان اليوم ما زال متاحا</p></div></div>'
         : '<div class="act-grid">' +
@@ -887,6 +890,39 @@
     btn.setAttribute('aria-describedby', 'avail');
   }
 
+  // ---------- التقويم: متى أذكرك ----------
+  function openCalSheet(id) {
+    const b = state.byId[id];
+    if (!b || b.cancelled) return;
+    if (state.logUnsub) { state.logUnsub(); state.logUnsub = null; }
+    state.sheet = { kind: 'cal', id };
+    const pr = C.cal.loadPrefs();
+    const prev = C.addDays(b.start, -1);
+    const opts = (arr, sel) => arr.map((h) => '<option value="' + h + '"' + (h === sel ? ' selected' : '') + '>' + C.cal.fmtHour(h) + '</option>').join('') +
+      '<option value="none"' + (sel == null ? ' selected' : '') + '>بدون تذكير</option>';
+    const html =
+      '<h2 id="sheet-title">إضافة للتقويم</h2>' +
+      '<p class="helper">يصلك تنبيه من جوالك قبل الحجز، اختر الوقت المناسب لك</p>' +
+      '<div class="for-booking"><span class="avatar ' + statusInfo(b).key + '" aria-hidden="true">' + esc(initial(b.name)) + '</span><div><b>' + esc(b.name) + '</b><span class="muted">' + C.fmtRange(b) + '</span></div></div>' +
+      '<p class="cal-note"><b>مساءً</b> يعني مساء اليوم الذي قبل الحجز (' + C.fmtDay(prev) + ').<br><b>صباحا</b> يعني صباح يوم الحجز (' + C.fmtDay(b.start) + ').</p>' +
+      '<form id="cal-form" class="form" novalidate>' +
+        '<div class="field"><label for="cal-eve">متى أذكرك مساءً؟ (مساء ' + C.fmtDay(prev) + ')</label><select id="cal-eve">' + opts(C.cal.EVENING, pr.eve) + '</select></div>' +
+        '<div class="field"><label for="cal-mor">متى أذكرك صباحا؟ (صباح ' + C.fmtDay(b.start) + ')</label><select id="cal-mor">' + opts(C.cal.MORNING, pr.mor) + '</select></div>' +
+        '<button type="submit" class="btn btn-primary btn-block" id="cal-submit">' + icon('calendar') + 'إضافة للتقويم</button>' +
+        '<p class="helper center">ستظهر نافذة التقويم، اضغط «إضافة» فيها. يمكنك تغيير الوقت لاحقا من تطبيق التقويم.</p>' +
+      '</form>';
+    const body = ui.openSheet(html, { kind: 'cal', focus: '#cal-eve', onClose: onSheetClosed });
+    $('#cal-form', body).addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = (sel) => (sel.value === 'none' ? null : Number(sel.value));
+      const o = { eve: v($('#cal-eve')), mor: v($('#cal-mor')) };
+      C.cal.savePrefs(o);
+      ui.download('camp-booking-' + b.start + '.ics', C.cal.buildIcs(b, o), 'text/calendar;charset=utf-8');
+      ui.closeSheet();
+      ui.toast('تم تجهيز الموعد، اضغط «إضافة» في نافذة التقويم', { type: 'info' });
+    });
+  }
+
   async function withBusy(btn, label, fn) {
     const old = btn.innerHTML;
     btn.disabled = true;
@@ -916,10 +952,13 @@
     }
     const id = state.sheet && state.sheet.id;
     try {
-      await withBusy($('#bf-submit'), 'جارٍ الحفظ…', () => (id ? state.store.updateBooking(id, v) : state.store.createBooking(v)));
+      const rid = await withBusy($('#bf-submit'), 'جارٍ الحفظ…', () => (id ? state.store.updateBooking(id, v) : state.store.createBooking(v)));
       const days = C.daysFor(v.start, Number(v.nDays));
       ui.closeSheet();
-      ui.toast(id ? 'تم حفظ التعديل' : 'تم حجز ' + C.fmtDaysBrief(days) + ' باسم ' + v.name.trim() + '، الحالة مبدئي');
+      ui.toast(id ? 'تم حفظ التعديل' : 'تم حجز ' + C.fmtDaysBrief(days) + ' باسم ' + v.name.trim() + '، الحالة مبدئي', {
+        action: { label: id ? 'تحديث التقويم' : 'إضافة للتقويم', icon: 'calendar', fn: () => openCalSheet(rid) },
+        duration: 9000
+      });
       const d = C.parse(v.start);
       state.month = new Date(d.getFullYear(), d.getMonth(), 1);
       state.selected = v.start;
@@ -1187,6 +1226,7 @@
       case 'edit-booking': openBookingForm({ id }); break;
       case 'cancel-booking': cancelBooking(id); break;
       case 'restore': restore(id); break;
+      case 'add-cal': openCalSheet(id); break;
       case 'add-dep': openDepositForm(id); break;
       case 'add-balance': openDepositForm(id, null, 'balance'); break;
       case 'edit-dep': openDepositForm(id, t.dataset.dep); break;

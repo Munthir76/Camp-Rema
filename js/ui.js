@@ -107,7 +107,7 @@
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'toast-action';
-      b.innerHTML = icon('undo') + '<span></span>';
+      b.innerHTML = icon(opts.action.icon || 'undo') + '<span></span>';
       b.querySelector('span').textContent = opts.action.label;
       b.addEventListener('click', () => { remove(); opts.action.fn(); });
       el.appendChild(b);

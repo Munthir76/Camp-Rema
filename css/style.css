@@ -736,3 +736,9 @@ dialog { color: var(--ink); }
 .maint-rows .strong.over dt, .maint-rows .strong.over dd { color: var(--danger); }
 .maint-over-note, .over-note { color: var(--danger); font-weight: 600; }
 .over-note:empty { display: none; }
+
+/* ===== التقويم ===== */
+.field select { width: 100%; min-height: 52px; padding: 0 14px; border-radius: 15px; border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--ink); font-size: 16.5px; font-family: inherit; }
+.field select:focus-visible { outline: none; border-color: var(--focus); box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--focus) 30%, transparent); }
+.cal-note { margin: 12px 0 16px; padding: 12px 14px; border-radius: 14px; background: var(--brand-soft); color: var(--brand-ink); line-height: 1.7; }
+.cal-note b { display: inline-block; }
